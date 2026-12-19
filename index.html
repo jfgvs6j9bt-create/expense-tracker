@@ -240,7 +240,7 @@ const withCur=(a,c)=>c&&!a.includes(c)?[...a,c]:a;
 function addV(){
   const chips=(k,items,v)=>`<div class="chips">${items.map(c=>`<button class="chip ${c===v?'on':''}" data-a="f" data-k="${k}" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>`;
   return `<div class="card"><div class="mrow"><button class="lnk" data-a="go" data-v="home">← 返回</button>${editId?'<b>編輯帳目</b>':''}</div>
-  ${editId?'':`<div style="margin-top:12px"><input type="file" id="receiptInput" accept="image/*" capture="environment" style="display:none"><button class="btn full" style="margin-top:0" data-a="scan" ${scanning?'disabled':''}>${scanning?'辨識發票中…':'📷 拍發票 / 選收據自動填寫'}</button>${scanErr?`<p class="exp sm" style="margin:6px 0 0">${esc(scanErr)}</p>`:''}</div>`}
+  ${editId?'':`<div style="margin-top:12px"><input type="file" id="receiptInput" accept="image/*" style="display:none"><button class="btn full" style="margin-top:0" data-a="scan" ${scanning?'disabled':''}>${scanning?'辨識發票中…':'📷 拍發票 / 選收據自動填寫'}</button>${scanErr?`<p class="exp sm" style="margin:6px 0 0">${esc(scanErr)}</p>`:''}</div>`}
   ${seg('type',[['expense','支出'],['income','收入']],f.type).replace(/data-a="set"/g,'data-a="f"')}
   <label>日期</label><input type="date" data-f="date" value="${esc(f.date)}">
   <label>金額</label><input data-f="amount" inputmode="decimal" placeholder="0" value="${esc(f.amount)}">
