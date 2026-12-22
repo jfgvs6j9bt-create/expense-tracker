@@ -20,6 +20,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 button.it{width:100%;text-align:left}
 button:focus-visible,input:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
 .card{background:var(--card);border-radius:6px;padding:16px;margin-bottom:12px;border:1px solid var(--bd)}
+.sub{border:1px solid var(--bd);border-radius:6px;padding:12px;margin-top:12px;background:var(--bg)}
 .seg{display:flex;border:1px solid var(--pri);border-radius:6px;overflow:hidden;margin-top:10px}
 .seg button{flex:1;padding:8px}.seg .on{background:var(--pri);color:#fff}
 .mrow{display:flex;justify-content:space-between;align-items:center}
@@ -38,7 +39,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--pri);outline-of
 .chip{padding:6px 12px;border:1px solid var(--bd);border-radius:16px}
 .chip.on{background:var(--pri);border-color:var(--pri);color:#fff}
 label{display:block;margin:14px 0 4px;color:var(--mut)}
-input{width:100%;padding:10px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--tx);font:inherit}
+.sub label:first-of-type{margin-top:8px}
+input{width:100%;padding:10px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--tx);font:inherit}
 .mut{color:var(--mut)}.sm{font-size:12px}.c{text-align:center}.r{text-align:right}
 .inc{color:var(--inc)}.exp{color:var(--exp)}
 .big,.g,.it b{font-variant-numeric:tabular-nums}
@@ -61,7 +63,8 @@ const p2=n=>String(n).padStart(2,'0');
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`};
 const fmt=n=>(Math.round(n*100)/100).toLocaleString('zh-TW');
 const shift=(m,d)=>{const[y,mo]=m.split('-').map(Number),t=new Date(y,mo-1+d,1);return `${t.getFullYear()}-${p2(t.getMonth()+1)}`};
-const blank=()=>({type:'expense',amount:'',category:CATEGORIES[0],channel:CHANNELS[0],date:today(),content:'',note:''});
+const blankItem=()=>({amount:'',content:'',category:CATEGORIES[0],note:''});
+const blank=()=>({type:'expense',channel:CHANNELS[0],date:today(),items:[blankItem()]});
 
 let cfg=LS.get('cfg',{url:'',token:'',user:''}),sc={...cfg};
 let recs=LS.get('records_v1',[]),dels=LS.get('dels_v1',[]);
@@ -130,12 +133,16 @@ async function scanReceipt(file){
     });
     if(!j.ok)throw new Error(j.error||'辨識失敗');
     const d=j.data||{};
+    f.type='expense';
     if(d.date)f.date=d.date;
-    if(Number(d.amount)>0)f.amount=String(d.amount);
-    if(d.content)f.content=String(d.content);
-    if(d.category&&CATEGORIES.includes(d.category))f.category=d.category;
     if(d.channel&&CHANNELS.includes(d.channel))f.channel=d.channel;
-    if(d.note)f.note=String(d.note);
+    const rawItems=Array.isArray(d.items)&&d.items.length?d.items:[d];
+    f.items=rawItems.map(x=>({
+      amount:Number(x.amount)>0?String(x.amount):'',
+      content:String(x.content||''),
+      category:(x.category&&CATEGORIES.includes(x.category))?x.category:CATEGORIES[0],
+      note:String(x.note||'')
+    }));
   }catch(e){
     scanErr='辨識失敗：'+(e.message||'請確認網路或 GAS 設定');
   }
@@ -149,22 +156,42 @@ function del(){
   push([],[id]).then(()=>{dels=dels.filter(x=>x!==id);saveD()}).catch(()=>{});
 }
 function add(){
-  const n=Number(f.amount);
-  if(!(n>0))return alert('請輸入正確金額');
   if(!f.date)return alert('請選擇日期');
   if(editId){
+    const it0=f.items[0];
+    const n=Number(it0.amount);
+    if(!(n>0))return alert('請輸入正確金額');
     const r=recs.find(x=>x.id===editId);
     if(r){
-      Object.assign(r,{date:f.date,type:f.type,category:f.category,amount:n,content:f.content.trim(),note:f.note.trim(),channel:f.type==='income'?'':f.channel,synced:false,rev:(r.rev||0)+1});
+      Object.assign(r,{date:f.date,type:f.type,category:it0.category,amount:n,content:it0.content.trim(),note:it0.note.trim(),channel:f.type==='income'?'':f.channel,synced:false,rev:(r.rev||0)+1});
       const rv=r.rev;save();editId=null;f=blank();view='home';render();
       push([r]).then(()=>{if(r.rev===rv){r.synced=true;save();refresh()}}).catch(()=>{});
       return;
     }
     editId=null;
   }
-  const it={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),date:f.date,type:f.type,category:f.category,amount:n,content:f.content.trim(),note:f.note.trim(),createdAt:new Date().toISOString(),user:cfg.user,channel:f.type==='income'?'':f.channel,synced:false};
-  recs=[it,...recs];save();f=blank();view='home';render();
-  push([it]).then(()=>{const r=recs.find(x=>x.id===it.id);if(r){r.synced=true;save();refresh()}}).catch(()=>{});
+  const valid=f.items.map(x=>({...x,n:Number(x.amount)}));
+  if(valid.some(x=>!(x.n>0)))return alert('每一筆拆分都請輸入正確金額（大於 0）');
+  const now=new Date().toISOString();
+  const created=valid.map((x,idx)=>({
+    id:Date.now().toString(36)+idx+Math.random().toString(36).slice(2,7),
+    date:f.date,
+    type:f.type,
+    category:x.category,
+    amount:x.n,
+    content:x.content.trim(),
+    note:x.note.trim(),
+    createdAt:now,
+    user:cfg.user,
+    channel:f.type==='income'?'':f.channel,
+    synced:false
+  }));
+  recs=[...created,...recs];save();f=blank();view='home';render();
+  push(created).then(()=>{
+    const ids=new Set(created.map(c=>c.id));
+    recs.forEach(r=>{if(ids.has(r.id))r.synced=true});
+    save();refresh();
+  }).catch(()=>{});
 }
 
 // ---- stats ----
@@ -238,17 +265,25 @@ function home(){
 }
 const withCur=(a,c)=>c&&!a.includes(c)?[...a,c]:a;
 function addV(){
-  const chips=(k,items,v)=>`<div class="chips">${items.map(c=>`<button class="chip ${c===v?'on':''}" data-a="f" data-k="${k}" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>`;
+  const cats=f.type==='income'?INCOME_CATEGORIES:CATEGORIES;
+  const multi=f.items.length>1;
+  const total=f.items.reduce((s,x)=>s+(Number(x.amount)||0),0);
+  const itemHtml=(it,i)=>`<div class="${multi?'sub':''}">
+    ${multi?`<div class="mrow"><b class="sm">拆分 ${i+1}</b><button class="lnk sm exp" data-a="rmItem" data-i="${i}">移除</button></div>`:''}
+    <label>金額</label><input data-fi="amount" data-i="${i}" inputmode="decimal" placeholder="0" value="${esc(it.amount)}">
+    <label>內容</label><input data-fi="content" data-i="${i}" placeholder="例如：午餐便當" value="${esc(it.content)}">
+    <label>項目</label><div class="chips">${withCur(cats,it.category).map(c=>`<button class="chip ${c===it.category?'on':''}" data-a="fcat" data-i="${i}" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+    <label>備註</label><input data-fi="note" data-i="${i}" placeholder="選填" value="${esc(it.note)}">
+  </div>`;
   return `<div class="card"><div class="mrow"><button class="lnk" data-a="go" data-v="home">← 返回</button>${editId?'<b>編輯帳目</b>':''}</div>
   ${editId?'':`<div style="margin-top:12px"><input type="file" id="receiptInput" accept="image/*" style="display:none"><button class="btn full" style="margin-top:0" data-a="scan" ${scanning?'disabled':''}>${scanning?'辨識發票中…':'📷 拍發票 / 選收據自動填寫'}</button>${scanErr?`<p class="exp sm" style="margin:6px 0 0">${esc(scanErr)}</p>`:''}</div>`}
   ${seg('type',[['expense','支出'],['income','收入']],f.type).replace(/data-a="set"/g,'data-a="f"')}
   <label>日期</label><input type="date" data-f="date" value="${esc(f.date)}">
-  <label>金額</label><input data-f="amount" inputmode="decimal" placeholder="0" value="${esc(f.amount)}">
-  <label>內容</label><input data-f="content" placeholder="例如：午餐便當" value="${esc(f.content)}">
-  <label>項目</label>${chips('category',withCur(f.type==='income'?INCOME_CATEGORIES:CATEGORIES,f.category),f.category)}
-  ${f.type==='income'?'':`<label>通路</label>${chips('channel',withCur(CHANNELS,f.channel),f.channel)}`}
-  <label>備註</label><input data-f="note" placeholder="選填" value="${esc(f.note)}">
-  <button class="btn pri full" data-a="save">儲存</button>${editId?'<button class="btn full exp" data-a="del">刪除這筆</button>':''}</div>`;
+  ${f.type==='income'?'':`<label>通路</label><div class="chips">${withCur(CHANNELS,f.channel).map(c=>`<button class="chip ${c===f.channel?'on':''}" data-a="f" data-k="channel" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>`}
+  ${f.items.map(itemHtml).join('')}
+  ${editId?'':`<button class="btn full" data-a="addItem">＋ 再拆一筆（同發票／訂單）</button>`}
+  ${multi?`<p class="r sm mut" style="margin:10px 0 0">共 ${f.items.length} 筆，合計 <b id="splitSum">${fmt(total)}</b></p>`:''}
+  <button class="btn pri full" data-a="save">${multi?`儲存全部（${f.items.length} 筆）`:'儲存'}</button>${editId?'<button class="btn full exp" data-a="del">刪除這筆</button>':''}</div>`;
 }
 function setV(){
   return `<div class="card"><b>設定</b><p class="mut sm">網址與 token 只存在這支手機的瀏覽器裡。</p>
@@ -262,24 +297,28 @@ function render(){$('#app').innerHTML=view==='home'?home():view==='add'?addV():s
 // ---- events ----
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-a]');if(!el)return;e.preventDefault();
-  const{a,k,v}=el.dataset;
+  const{a,k,v,i}=el.dataset;
   if(a==='set'){if(k==='mode')mode=v;else if(k==='pieBy')pieBy=v;else if(k==='subBy'){if(drill)drill.by=v}else if(k==='pieType'){pieType=v;if(v==='income'&&pieBy==='channel')pieBy='category'}render()}
   else if(a==='ym'){ym=shift(ym,+v);render()}
   else if(a==='rp'){setPreset(v);render()}
   else if(a==='sync')sync();
   else if(a==='scan'){$('#receiptInput')?.click()}
+  else if(a==='addItem'){const cats=f.type==='income'?INCOME_CATEGORIES:CATEGORIES;f.items.push({...blankItem(),category:cats[0]});render()}
+  else if(a==='rmItem'){f.items.splice(+i,1);render()}
+  else if(a==='fcat'){f.items[+i].category=v;render()}
   else if(a==='drill'){
     const vs=JSON.parse(el.dataset.vs),n=el.dataset.n;
     if(drill){drill.fl.push({k,vs,n});drill.by=nextBy(drill.fl.map(x=>x.k),drill.type)}
     else drill={type:pieType,fl:[{k:pieBy,vs,n}],by:nextBy([pieBy],pieType)};
     render();scrollTo(0,0)}
-  else if(a==='crumb'){const i=+v;if(i<=0)drill=null;else{drill.fl=drill.fl.slice(0,i);drill.by=nextBy(drill.fl.map(x=>x.k),drill.type)}render();scrollTo(0,0)}
+  else if(a==='crumb'){const idx=+v;if(idx<=0)drill=null;else{drill.fl=drill.fl.slice(0,idx);drill.by=nextBy(drill.fl.map(x=>x.k),drill.type)}render();scrollTo(0,0)}
   else if(a==='edit'){
     const r=recs.find(x=>x.id===v);if(!r)return;
-    editId=r.id;f={type:r.type,amount:String(r.amount),category:r.category,channel:r.type==='income'?'':(r.channel||CHANNELS[0]),date:r.date,content:r.content||'',note:r.note||''};
+    editId=r.id;
+    f={type:r.type,channel:r.type==='income'?'':(r.channel||CHANNELS[0]),date:r.date,items:[{amount:String(r.amount),content:r.content||'',category:r.category,note:r.note||''}]};
     view='add';render();scrollTo(0,0)}
   else if(a==='go'){drill=null;scanErr='';if(editId){editId=null;f=blank()}view=v;if(v==='settings')sc={...cfg};render()}
-  else if(a==='f'){f[k]=v;if(k==='type'){f.category=(v==='income'?INCOME_CATEGORIES:CATEGORIES)[0];f.channel=v==='income'?'':CHANNELS[0]}render()}
+  else if(a==='f'){f[k]=v;if(k==='type'){const cats=v==='income'?INCOME_CATEGORIES:CATEGORIES;f.items.forEach(x=>x.category=cats[0]);f.channel=v==='income'?'':CHANNELS[0]}render()}
   else if(a==='save')add();
   else if(a==='del')del();
   else if(a==='cfg'){
@@ -288,7 +327,16 @@ document.addEventListener('click',e=>{
     cfg={url:u,token:t,user:n};LS.set('cfg',cfg);view='home';render();sync();
   }
 });
-document.addEventListener('input',e=>{const d=e.target.dataset;if(d.f)f[d.f]=e.target.value;if(d.s)sc[d.s]=e.target.value;if(d.r){d.r==='rf'?rf=e.target.value:rt=e.target.value;rp='custom'}});
+document.addEventListener('input',e=>{
+  const d=e.target.dataset;
+  if(d.fi){
+    f.items[+d.i][d.fi]=e.target.value;
+    if(d.fi==='amount'&&$('#splitSum'))$('#splitSum').textContent=fmt(f.items.reduce((s,x)=>s+(Number(x.amount)||0),0));
+  }
+  if(d.f)f[d.f]=e.target.value;
+  if(d.s)sc[d.s]=e.target.value;
+  if(d.r){d.r==='rf'?rf=e.target.value:rt=e.target.value;rp='custom'}
+});
 document.addEventListener('change',e=>{
   if(e.target.dataset.r)render();
   if(e.target.id==='receiptInput'&&e.target.files[0]){
